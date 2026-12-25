@@ -24,6 +24,7 @@ Each package within this collection provides specific interface definitions cruc
 - [Overview](#overview)
 - [🔎 Table of Contents](#-table-of-contents)
 - [📦 Custom Interface Definitions](#-custom-interface-definitions)
+- [🎙 Audio service interfaces 3.0.0](#-audio-service-interfaces-300)
 - [🎯 Supported Targets](#-supported-targets)
 - [✨ Installation](#-installation)
   - [  Prerequisites](#--prerequisites)
@@ -51,6 +52,57 @@ The following table lists the interface packages currently included in this coll
 | `qrb_ros_system_monitor_msgs`  | **Active** | System monitor interfaces | message, service         |
 | `qrb_ros_tensor_list_msgs` | **Active** | Msgs for model inference      | message                  |
 | `qrb_ros_vision_msgs` | **Active** | Messages for computer vision pipelines | message              |
+
+## 🎙 Audio service interfaces 3.0.0
+
+> [!IMPORTANT]
+> The 3.0.0 interface update is currently under review. It changes ROS type
+> hashes, so an audio service and all of its clients must use the same version
+> of `qrb_ros_audio_service_msgs`.
+
+The 3.0.0 update adds capture timing, stream diagnostics, per-stream capture
+overrides, and typed VAD output needed by the audio service processing path.
+`AudioInfo.msg` is unchanged.
+
+| Interface | 3.0.0 change |
+| --- | --- |
+| `srv/AudioRequest` | Adds `need_timestamp`, `device`, and `fragment_duration_ms` to create requests; adds `error_code` and `error_message` to responses. |
+| `msg/AudioData` | Adds `std_msgs/Header`, a per-stream `sequence`, and `FLAG_DROPPED`, `FLAG_SILENCE`, and `FLAG_BYPASSED` metadata. |
+| `msg/AudioVadState` | New typed VAD result containing the matching PCM header, stream handle, sequence, and speech decision. |
+| `msg/AudioStreamStatus` | New stream state and fault event report with the effective device and transfer/drop counters. |
+
+### Compatibility and upgrade notes
+
+- Existing source code that accesses fields by name can normally keep its old
+  behavior: new request fields default to false, zero, or an empty string.
+  Callers should still rebuild against the 3.0.0 definitions.
+- The wire format is not compatible with 2.x. A 2.x binary cannot exchange the
+  changed request or message types with a 3.0.0 binary. Upgrade the service and
+  all clients together; old rosbag data must be replayed with its original type
+  definitions or migrated.
+- The VAD topic remains `<topic_name><vad_topic_suffix>`, but its type changes
+  from the interim `std_msgs/Bool` output to `AudioVadState` once the service
+  adopts this interface version.
+- Consumers must ignore unknown flag bits, status states/events, and error-code
+  strings so later compatible additions do not break them.
+
+`AudioData.header.stamp` is the capture time of the first sample in the chunk.
+When timestamps are disabled or unavailable it is zero. `AudioData.sequence`
+starts at zero for each stream and increments for every published chunk;
+transport loss appears as a sequence gap, while loss inside the service is
+reported with `FLAG_DROPPED`. `AudioVadState` copies the corresponding header
+and sequence so applications can pair VAD and PCM without relying only on topic
+arrival order.
+
+`AudioRequest.error_code` is intended for program logic; clients must treat an
+unknown non-empty value as `internal_error`. `error_message` is for diagnostics
+and must not be parsed. `AudioStreamStatus` is designed for the node-relative
+`audio_stream_status` topic, shared by all streams and distinguished by
+`stream_handle`.
+
+Companion implementation: [qrb_ros_audio_service PR #1](https://github.com/dustyheart/qrb_ros_audio_service/pull/1).
+That service PR must migrate from its interim timestamp and VAD fields before
+the two PRs form a buildable 3.0.0 integration baseline.
 
 
 ## 🎯 Supported Targets
